@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>运动社交 App</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-tap-highlight-color:transparent; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: #f5f5f5; overflow: hidden; position: fixed; width: 100%; height: 100%;
+        }
+        #root { width:100%; height:100%; }
+
+        .phone-frame {
+            width:375px; height:780px; border-radius:44px;
+            box-shadow: 0 40px 80px rgba(0,0,0,0.22), 0 0 0 10px #1a1a1a, 0 0 0 12px #333;
+            overflow:hidden; display:flex; flex-direction:column;
+            position:relative; transition:background 0.4s; flex-shrink:0;
+        }
+        .phone-wrapper {
+            display:flex; align-items:center; justify-content:center;
+            min-height:100vh; background:#dde0e8; font-family:sans-serif;
+        }
+
+        @media (max-width:600px), (max-height:700px) and (orientation:portrait) {
+            body { background:#fff; }
+            .phone-wrapper { align-items:stretch; justify-content:stretch; min-height:100dvh; background:transparent; padding:0; }
+            .phone-frame { width:100%; height:100dvh; border-radius:0; box-shadow:none; }
+        }
+        @media (max-width:360px) { .phone-frame { font-size:14px; } }
+        @media (max-height:500px) and (orientation:landscape) {
+            .phone-wrapper { align-items:stretch; justify-content:stretch; min-height:100dvh; background:transparent; }
+            .phone-frame { width:100%; height:100dvh; border-radius:0; box-shadow:none; }
+        }
+        @media (min-width:601px) and (max-width:1024px) {
+            .phone-wrapper { background:#dde0e8; }
+            .phone-frame { width:360px; height:720px; }
+        }
+
+        @keyframes slideInRight { from { transform:translateX(60px); opacity:0; } to { transform:translateX(0); opacity:1; } }
+        @keyframes slideInLeft  { from { transform:translateX(-60px); opacity:0; } to { transform:translateX(0); opacity:1; } }
+        @keyframes slideInUp    { from { transform:translateY(40px); opacity:0; } to { transform:translateY(0); opacity:1; } }
+        @keyframes fadeIn       { from { opacity:0; } to { opacity:1; } }
+        .anim-right { animation: slideInRight 0.26s cubic-bezier(.32,.72,0,1) both; }
+        .anim-left  { animation: slideInLeft  0.26s cubic-bezier(.32,.72,0,1) both; }
+        .anim-up    { animation: slideInUp    0.28s cubic-bezier(.32,.72,0,1) both; }
+        .anim-fade  { animation: fadeIn       0.2s ease both; }
+
+        .pressable { transition: transform 0.1s, opacity 0.1s; cursor:pointer; }
+        .pressable:active { transform: scale(0.93); opacity:0.78; }
+
+        @keyframes spin { to { transform:rotate(360deg); } }
+        .ptr-spin { animation: spin 0.7s linear infinite; display:inline-block; }
+
+        @keyframes shimmer {
+            0%   { background-position: -400px 0; }
+            100% { background-position:  400px 0; }
+        }
+        .sk    { background: linear-gradient(90deg,#f0f0f0 25%,#e4e4e4 50%,#f0f0f0 75%); background-size:800px 100%; animation:shimmer 1.3s infinite linear; border-radius:8px; }
+        .sk-dk { background: linear-gradient(90deg,#1e2d4a 25%,#243358 50%,#1e2d4a 75%); background-size:800px 100%; animation:shimmer 1.3s infinite linear; border-radius:8px; }
+
+        @keyframes pulse { 0%,100%{transform:scale(1);opacity:1;} 50%{transform:scale(1.45);opacity:0.65;} }
+        .pulse { animation: pulse 2s ease-in-out infinite; }
+
+        * { scrollbar-width:none; }
+        *::-webkit-scrollbar { display:none; }
+    </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    const haptic = (ms = 10) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch(_) {} };
+
+    const NAV = [
+        { icon:"🏠", label:"首页" },
+        { icon:"🗺️", label:"附近" },
+        { icon:"➕", label:"发布" },
+        { icon:"💬", label:"消息" },
+        { icon:"👤", label:"我的" },
+    ];
+
+    // ── live clock ──────────────────────────────────────────────────────
+    function useClock() {
+        const fmt = () => { const n=new Date(); return `${String(n.getHours()).padStart(2,"0")}:${String(n.getMinutes()).padStart(2,"0")}`; };
+        const [t, setT] = useState(fmt);
+        useEffect(() => { const id=setInterval(()=>setT(fmt()),10000); return ()=>clearInterval(id); }, []);
+        return t;
+    }
+
+    // ── status bar ──────────────────────────────────────────────────────
+    function StatusBar({ dark }) {
+        const time = useClock();
+        const c = dark?"#fff":"#000", bg = dark?"#16213e":"#fff";
+        return (
+            <div style={{ background:bg, padding:"14px 24px 8px", display:"flex", justifyContent:"space-between", alignItems:"center", fontSize:13, fontWeight:600, flexShrink:0 }}>
+                <span style={{ color:c }}>{time}</span>
+                <div style={{ display:"flex", gap:6, alignItems:"center" }}>
+                    <span style={{ fontSize:11 }}>📶</span>
+                    <div style={{ width:22, height:11, border:`1.5px solid ${c}`, borderRadius:2, padding:1.5, display:"flex", alignItems:"center" }}>
+                        <div style={{ width:"80%", height:"100%", background:c, borderRadius:1 }} />
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // ── bottom nav ──────────────────────────────────────────────────────
+    function BottomNav({ active, onChange, dark }) {
+        return (
+            <div style={{ position:"absolute", bottom:0, left:0, right:0,
+                background: dark?"rgba(22,33,62,0.97)":"rgba(255,255,255,0.97)",
+                borderTop:`1px solid ${dark?"#0f3460":"#f0f0f0"}`,
+                padding:"10px 0 20px", display:"flex", justifyContent:"space-around", zIndex:20,
+                backdropFilter:"blur(12px)", WebkitBackdropFilter:"blur(12px)" }}>
+                {NAV.map((n,i) => (
+                    <div key={i} className="pressable" onClick={()=>{ haptic(8); onChange(i); }}
+                        style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:4, padding:"4px 14px", borderRadius:12 }}>
+                        <span style={{ fontSize:22, color: active===i?"#ff4757":"#bbb",
+                            transition:"transform 0.2s", transform: active===i?"scale(1.18)":"scale(1)" }}>{n.icon}</span>
+                        <span style={{ fontSize:10, color: active===i?"#ff4757":"#bbb", fontWeight: active===i?700:500 }}>{n.label}</span>
+                    </div>
+                ))}
+            </div>
+        );
+    }
+
+    // ── toggle ──────────────────────────────────────────────────────────
+    function Toggle({ value, onChange }) {
+        return (
+            <div className="pressable" onClick={()=>{ haptic(6); onChange(!value); }} style={{
+                width:48, height:28, borderRadius:14, flexShrink:0,
+                background: value?"linear-gradient(135deg,#ff6b35,#ff4757)":"#e0e0e0",
+                position:"relative", transition:"background 0.3s",
+                boxShadow: value?"0 2px 8px rgba(255,71,87,0.3)":"none" }}>
+                <div style={{ position:"absolute", top:3, left:value?23:3, width:22, height:22, borderRadius:"50%",
+                    background:"#fff", boxShadow:"0 2px 6px rgba(0,0,0,0.15)", transition:"left 0.3s" }} />
+            </div>
+        );
+    }
+
+    // ── pull-to-refresh ─────────────────────────────────────────────────
+    function PullToRefresh({ children, dark, onRefresh }) {
+        const [pullY, setPullY] = useState(0);
+        const [refreshing, setRefreshing] = useState(false);
+        const startY = useRef(null);
+        const ref = useRef(null);
+        const THRESHOLD = 58;
+
+        const onTS = e => { if (ref.current?.scrollTop === 0) startY.current = e.touches[0].clientY; };
+        const onTM = e => {
+            if (startY.current === null) return;
+            const d = e.touches[0].clientY - startY.current;
+            if (d > 0) setPullY(Math.min(d * 0.38, THRESHOLD + 12));
+        };
+        const onTE = () => {
+            if (pullY >= THRESHOLD) {
+                setRefreshing(true); haptic(15);
+                setTimeout(() => { setRefreshing(false); onRefresh?.(); }, 1200);
+            }
+            startY.current = null; setPullY(0);
+        };
+
+        return (
+            <div ref={ref} style={{ flex:1, overflowY:"auto", position:"relative" }}
+                onTouchStart={onTS} onTouchMove={onTM} onTouchEnd={onTE}>
+                {(pullY > 2 || refreshing) && (
+                    <div style={{ display:"flex", justifyContent:"center", alignItems:"center",
+                        height: refreshing?44:pullY, background: dark?"#1a1a2e":"#f7f7fa", overflow:"hidden" }}>
+                        <span className={refreshing?"ptr-spin":""} style={{ fontSize:18, opacity: refreshing?1:Math.min(pullY/THRESHOLD,1) }}>
+                            {refreshing ? "🔄" : "↓"}
+                        </span>
+                    </div>
+                )}
+                {children}
+            </div>
+        );
+    }
+
+    // ── skeleton ────────────────────────────────────────────────────────
+    function HomeSkeleton({ dark }) {
+        const c = dark?"sk-dk":"sk";
+        return (
+            <div style={{ padding:"16px 20px", display:"flex", flexDirection:"column", gap:16 }}>
+                <div style={{ display:"flex", gap:10, alignItems:"center" }}>
+                    <div className={c} style={{ width:130, height:18 }} />
+                    <div className={c} style={{ width:36, height:36, borderRadius:"50%", marginLeft:"auto" }} />
+                </div>
+                <div className={c} style={{ height:44, borderRadius:14 }} />
+                <div style={{ display:"flex", gap:14 }}>
+                    {[0,1,2,3].map(i=>(
+                        <div key={i} style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8 }}>
+                            <div className={c} style={{ width:58, height:58, borderRadius:18 }} />
+                            <div className={c} style={{ width:36, height:12 }} />
+                        </div>
+                    ))}
+                </div>
+                <div className={c} style={{ height:102, borderRadius:20 }} />
+                {[0,1].map(i=><div key={i} className={c} style={{ height:96, borderRadius:18 }} />)}
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // SCREEN 0 — HOME
+    // ══════════════════════════════════════════════════════════════════════
+    function HomeScreen({ onNav, dark, animClass, newEvent }) {
+        const [loading, setLoading] = useState(true);
+        const [refreshKey, setRefreshKey] = useState(0);
+        useEffect(() => { setLoading(true); const t=setTimeout(()=>setLoading(false),700); return ()=>clearTimeout(t); }, [refreshKey]);
+
+        const bg=dark?"#1a1a2e":"#f7f7fa", card=dark?"#16213e":"#fff", txt=dark?"#eee":"#111", sub=dark?"#8899aa":"#999";
+
+        const BASE_EVENTS = [
+            { tag:"羽毛球", level:"进阶局", levelColor:"#3a7bd5", levelBg:dark?"#1a2d4a":"#f0f7ff",
+              title:"周六下午 3U 友谊赛，缺水平相等的", count:"4/6", dist:"800m", venue:"康定路馆", price:"¥45", note:"AA制" },
+            { tag:"篮球", level:"欢乐半场", levelColor:"#27ae60", levelBg:dark?"#0d2a1a":"#f0fff4",
+              title:"下午组局 4V4，欢迎任何水平！", count:"5/8", dist:"1.2km", venue:"人民广场", price:"免费", note:"自带水", free:true },
+            { tag:"网球", level:"初学者", levelColor:"#3a7bd5", levelBg:dark?"#1a2d4a":"#f0f7ff",
+              title:"周日早上网球入门练习，教练带队", count:"2/6", dist:"2.1km", venue:"静安公园", price:"¥80", note:"含场地费" },
+        ];
+        const events = newEvent ? [newEvent, ...BASE_EVENTS] : BASE_EVENTS;
+
+        return (
+            <div className={animClass} style={{ flex:1, display:"flex", flexDirection:"column", background:bg }}>
+                <div style={{ background:card, padding:"8px 20px 12px", display:"flex", justifyContent:"space-between", alignItems:"center",
+                    boxShadow: dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 8px rgba(0,0,0,0.04)" }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:15, fontWeight:600, color:txt }}>
+                        <span style={{ color:"#ff4757" }}>📍</span> 上海 静安体育中心 <span style={{ color:sub, fontSize:11 }}>▾</span>
+                    </div>
+                    <button className="pressable" onClick={()=>haptic(8)}
+                        style={{ width:36, height:36, borderRadius:"50%", background:dark?"#1e2e4a":"#f5f5f7", border:"none", fontSize:16 }}>🔔</button>
+                </div>
+                <PullToRefresh dark={dark} onRefresh={()=>setRefreshKey(k=>k+1)}>
+                    {loading ? <HomeSkeleton dark={dark} /> : (
+                        <div style={{ paddingBottom:80 }}>
+                            <div style={{ margin:"12px 20px 16px", background:dark?"#2a3b5a" : "#ffffff",
+                                borderRadius:14, padding:"11px 16px", display:"flex", alignItems:"center", gap:10, color:sub, fontSize:14 }}>
+                                🔍 搜索运动、场馆或球友
+                            </div>
+                            <div style={{ padding:"0 20px 4px", fontSize:17, fontWeight:700, color:txt }}>热门运动</div>
+                            <div style={{ padding:"12px 20px 20px", display:"flex", gap:16, overflowX:"auto" }}>
+                                {[["🏀","篮球","#ffe0cc"],["🏸","羽毛球","#e0eaff"],["🎾","网球","#d4f7e0"],
+                                  ["🏃","跑步","#ffe0f0"],["🏊","游泳","#d0f0ff"],["⚽","足球","#e8ffe0"]].map(([icon,name,ibg])=>(
+                                    <div key={name} className="pressable" style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8, flexShrink:0 }}>
+                                        <div style={{ width:58, height:58, borderRadius:18, background:ibg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:26 }}>{icon}</div>
+                                        <span style={{ fontSize:12, color:txt, fontWeight:500 }}>{name}</span>
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="pressable" style={{ margin:"0 20px 20px",
+                                background:"linear-gradient(135deg,#ff6b35,#ff4757,#c44569)",
+                                borderRadius:20, padding:"18px 20px", color:"#fff", position:"relative", overflow:"hidden" }}>
+                                <div style={{ position:"absolute", top:-30, right:-30, width:130, height:130, background:"rgba(255,255,255,0.08)", borderRadius:"50%" }} />
+                                <div style={{ display:"inline-block", background:"rgba(255,255,255,0.22)", borderRadius:6, padding:"2px 8px", fontSize:11, marginBottom:8, fontWeight:500 }}>基于 AI 算法推荐</div>
+                                <div style={{ fontSize:20, fontWeight:700, marginBottom:10 }}>寻找志同道合的球友</div>
+                                <div style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:13, fontWeight:600, background:"rgba(255,255,255,0.2)", padding:"6px 14px", borderRadius:20 }}>立即匹配 ▶</div>
+                                <div style={{ position:"absolute", right:20, bottom:18, display:"flex" }}>
+                                    {["👦","👩","🧑"].map((a,i)=>(
+                                        <div key={i} style={{ width:36, height:36, borderRadius:"50%", border:"2px solid rgba(255,255,255,0.5)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:18, background:"rgba(255,255,255,0.2)", marginLeft:i>0?-8:0 }}>{a}</div>
+                                    ))}
+                                </div>
+                            </div>
+                            <div style={{ padding:"0 20px 12px", display:"flex", justifyContent:"space-between" }}>
+                                <span style={{ fontSize:17, fontWeight:700, color:txt }}>附近正在组局</span>
+                                <span style={{ fontSize:13, color:"#ff6b35", fontWeight:500 }}>更多项目</span>
+                            </div>
+                            <div style={{ padding:"0 20px", display:"flex", flexDirection:"column", gap:12 }}>
+                                {events.map((e,i)=>(
+                                    <div key={i} className="pressable"
+                                        style={{ background:card, borderRadius:18, padding:16,
+                                            boxShadow: dark?"0 2px 16px rgba(0,0,0,0.25)":"0 2px 16px rgba(0,0,0,0.07)",
+                                            border: i===0&&newEvent?"1.5px solid #ff4757":`1px solid ${dark?"#1e3050":"#f0f0f0"}` }}>
+                                        <div style={{ display:"flex", gap:6, marginBottom:10 }}>
+                                            <span style={{ fontSize:11, fontWeight:600, padding:"3px 10px", borderRadius:20, background:"#fff0eb", color:"#ff6b35" }}>{e.tag}</span>
+                                            <span style={{ fontSize:11, fontWeight:600, padding:"3px 10px", borderRadius:20, background:e.levelBg, color:e.levelColor }}>{e.level}</span>
+                                            {i===0&&newEvent&&<span style={{ fontSize:11, fontWeight:600, padding:"3px 10px", borderRadius:20, background:"#fff0f0", color:"#ff4757" }}>🆕 刚发布</span>}
+                                        </div>
+                                        <div style={{ fontSize:15, fontWeight:700, color:txt, marginBottom:12 }}>{e.title}</div>
+                                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                                            <div style={{ fontSize:12, color:sub }}>📍 {e.dist} · {e.venue} · {e.count}人</div>
+                                            <div style={{ textAlign:"right" }}>
+                                                <div style={{ fontSize:17, fontWeight:700, color:e.free?"#27ae60":"#ff4757" }}>{e.price}</div>
+                                                <div style={{ fontSize:10, color:sub }}>{e.note}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </PullToRefresh>
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // SCREEN 1 — NEARBY
+    // ══════════════════════════════════════════════════════════════════════
+    function NearbyScreen({ dark, animClass }) {
+        const [activeFilter, setActiveFilter] = useState("全部");
+        const bg=dark?"#1a1a2e":"#f7f7fa", card=dark?"#16213e":"#fff", txt=dark?"#eee":"#111", sub=dark?"#556":"#999";
+        const filters = ["全部","🏸 羽毛球","🏀 篮球","🎾 网球","🏃 跑步","⚽ 足球"];
+        const cards = [
+            { tags:["羽毛球","进阶局"], title:"周六下午 3U 友谊赛", dist:"800m", venue:"康定路馆", count:"4/6", price:"¥45" },
+            { tags:["篮球","欢乐半场"], title:"下午组局 4V4 欢迎！", dist:"1.2km", venue:"人民广场", count:"5/8", price:"免费", free:true },
+            { tags:["网球","初学者"], title:"周日早上网球练习", dist:"2.1km", venue:"静安公园", count:"2/6", price:"¥80" },
+        ];
+        const mapBg=dark?"#0d1b0d":"#e8f0e4", blkBg=dark?"#1a3a1a":"#d5e8d0", roadC=dark?"#111":"#fff";
+        return (
+            <div className={animClass} style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden", background:bg }}>
+                <div style={{ background:card, padding:"10px 20px 14px", display:"flex", alignItems:"center", gap:12,
+                    boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)" }}>
+                    <span style={{ fontSize:18, fontWeight:700, color:txt, flex:1 }}>附近</span>
+                    <button className="pressable" style={{ width:36, height:36, borderRadius:"50%", background:dark?"#1e2e4a":"#f5f5f7", border:"none", fontSize:16 }}>🔍</button>
+                </div>
+                <div style={{ background:card, padding:"10px 20px", display:"flex", gap:8, overflowX:"auto", flexShrink:0, borderBottom:`1px solid ${dark?"#0f3460":"#f0f0f0"}` }}>
+                    {filters.map(f=>(
+                        <div key={f} className="pressable" onClick={()=>{ haptic(6); setActiveFilter(f); }}
+                            style={{ padding:"6px 14px", borderRadius:20, fontSize:12, fontWeight:600, whiteSpace:"nowrap", flexShrink:0, transition:"all 0.2s",
+                                background: activeFilter===f?"#ff4757":dark?"#1e2e4a":"#f5f5f7",
+                                color: activeFilter===f?"#fff":dark?"#aaa":"#555",
+                                border: activeFilter===f?"1.5px solid #ff4757":dark?"1.5px solid #1e3050":"1.5px solid #f0f0f0" }}>{f}</div>
+                    ))}
+                </div>
+                <div style={{ flex:1, position:"relative", background:mapBg, overflow:"hidden" }}>
+                    <svg width="100%" height="100%" viewBox="0 0 375 260" style={{ position:"absolute" }}>
+                        <rect width="375" height="260" fill={mapBg}/>
+                        {[[0,0,80,58],[90,10,120,40],[220,0,155,55],[0,68,60,78],[70,58,90,68],[170,63,70,55],[250,63,125,73],[0,158,100,102],[110,143,80,90],[200,148,175,112]].map(([x,y,w,h],i)=>(
+                            <rect key={i} x={x} y={y} width={w} height={h} rx="2" fill={blkBg} opacity="0.8"/>
+                        ))}
+                        <rect x="0" y="56"  width="375" height="10" fill={roadC} opacity="0.9"/>
+                        <rect x="0" y="136" width="375" height="10" fill={roadC} opacity="0.9"/>
+                        <rect x="62"  y="0" width="8" height="260" fill={roadC} opacity="0.9"/>
+                        <rect x="160" y="0" width="8" height="260" fill={roadC} opacity="0.9"/>
+                        <rect x="245" y="0" width="8" height="260" fill={roadC} opacity="0.9"/>
+                        <ellipse cx="115" cy="98" rx="28" ry="20" fill={dark?"#1a4a1a":"#b8dba8"} opacity="0.7"/>
+                        <text x="115" y="102" textAnchor="middle" fontSize="12">🌳</text>
+                        <text x="185" y="54"  textAnchor="middle" fontSize="8" fill={dark?"#668":"#888"} fontWeight="600">康定路</text>
+                        <text x="185" y="134" textAnchor="middle" fontSize="8" fill={dark?"#668":"#888"} fontWeight="600">长寿路</text>
+                    </svg>
+                    {[["28%","18%","🏸 ¥45",true],["55%","30%","🏀 免费",false],["70%","52%","🎾 ¥80",false],["15%","60%","🏃 免费",false]].map(([l,t,label,active],i)=>(
+                        <div key={i} className="pressable" style={{ position:"absolute", left:l, top:t, display:"flex", flexDirection:"column", alignItems:"center", zIndex:4 }}>
+                            <div style={{ background:active?"#ff4757":dark?"#16213e":"#fff", color:active?"#fff":dark?"#eee":"#333",
+                                borderRadius:20, padding:"5px 10px", fontSize:11, fontWeight:700,
+                                boxShadow:active?"0 4px 16px rgba(255,71,87,0.4)":dark?"0 3px 12px rgba(0,0,0,0.4)":"0 3px 12px rgba(0,0,0,0.15)" }}>{label}</div>
+                            <div style={{ width:0, height:0, borderLeft:"5px solid transparent", borderRight:"5px solid transparent",
+                                borderTop:`7px solid ${active?"#ff4757":dark?"#16213e":"#fff"}`, marginTop:-1 }} />
+                        </div>
+                    ))}
+                    <div style={{ position:"absolute", left:"48%", top:"43%", width:16, height:16, background:"#4285f4", borderRadius:"50%", border:"3px solid #fff", boxShadow:"0 0 0 6px rgba(66,133,244,0.2)", zIndex:4 }} />
+                    <div style={{ position:"absolute", right:16, top:16, display:"flex", flexDirection:"column", gap:8 }}>
+                        {["+","−"].map(s=>(
+                            <button key={s} className="pressable" style={{ width:36, height:36, background:dark?"#16213e":"#fff",
+                                borderRadius:10, boxShadow:dark?"0 2px 10px rgba(0,0,0,0.4)":"0 2px 10px rgba(0,0,0,0.12)",
+                                display:"flex", alignItems:"center", justifyContent:"center", fontSize:18, border:"none", fontWeight:700, color:dark?"#eee":"#333" }}>{s}</button>
+                        ))}
+                    </div>
+                </div>
+                <div style={{ background:card, borderRadius:"24px 24px 0 0", boxShadow:dark?"0 -4px 24px rgba(0,0,0,0.4)":"0 -4px 24px rgba(0,0,0,0.1)", flexShrink:0, paddingBottom:80 }}>
+                    <div style={{ display:"flex", justifyContent:"center", padding:"12px 0 8px" }}>
+                        <div style={{ width:36, height:4, background:dark?"#334":"#e0e0e0", borderRadius:2 }} />
+                    </div>
+                    <div style={{ padding:"0 20px 12px", display:"flex", justifyContent:"space-between" }}>
+                        <span style={{ fontSize:15, fontWeight:700, color:txt }}>附近的活动</span>
+                        <span style={{ fontSize:12, color:sub }}>共 12 个</span>
+                    </div>
+                    <div style={{ padding:"0 20px 16px", display:"flex", gap:12, overflowX:"auto" }}>
+                        {cards.map((c,i)=>(
+                            <div key={i} className="pressable" style={{ minWidth:200, background:card, borderRadius:16, padding:14, flexShrink:0,
+                                border:i===0?"1.5px solid #ff4757":dark?"1.5px solid #1e3050":"1.5px solid #f0f0f0",
+                                boxShadow:i===0?"0 4px 16px rgba(255,71,87,0.15)":dark?"0 2px 8px rgba(0,0,0,0.3)":"0 2px 8px rgba(0,0,0,0.05)" }}>
+                                <div style={{ display:"flex", justifyContent:"space-between", marginBottom:8 }}>
+                                    <div style={{ display:"flex", gap:4 }}>
+                                        {c.tags.map(t=><span key={t} style={{ fontSize:10, fontWeight:600, padding:"2px 7px", borderRadius:10, background:"#fff0eb", color:"#ff6b35" }}>{t}</span>)}
+                                    </div>
+                                    <span style={{ fontSize:14, fontWeight:700, color:c.free?"#27ae60":"#ff4757" }}>{c.price}</span>
+                                </div>
+                                <div style={{ fontSize:13, fontWeight:600, color:txt, marginBottom:10 }}>{c.title}</div>
+                                <div style={{ display:"flex", justifyContent:"space-between", fontSize:11, color:sub }}>
+                                    <span>📍 {c.dist} · {c.venue}</span>
+                                    <span style={{ fontWeight:600, color:dark?"#889":"#666" }}>{c.count}人</span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // SCREEN 2 — CREATE
+    // ══════════════════════════════════════════════════════════════════════
+    function CreateScreen({ dark, animClass, onPublish }) {
+        const [level, setLevel]       = useState("中等");
+        const [sport, setSport]       = useState("羽毛球");
+        const [showSports, setShowSports] = useState(false);
+        const [published, setPublished]   = useState(false);
+        const [venue, setVenue]       = useState("");
+        const [desc, setDesc]         = useState("");
+
+        const bg=dark?"#1a1a2e":"#f7f7fa", card=dark?"#16213e":"#fff", txt=dark?"#eee":"#111", ph=dark?"#445":"#aaa";
+        const levels = [["初学者","#eef2ff","#5b73e8"],["中等","#fff4e6","#ff8c42"],["高级","#f0f0ff","#9b7fe8"]];
+        const sports = [["🏸","羽毛球"],["🏀","篮球"],["🎾","网球"],["🏃","跑步"],["⚽","足球"],["🏊","游泳"]];
+        const sportIcon = sports.find(s=>s[1]===sport)?.[0]||"🏅";
+
+        const handlePublish = () => {
+            haptic([20,50,20]);
+            setPublished(true);
+            onPublish?.({
+                tag:sport, level: level==="初学者"?"入门局":level==="高级"?"精英局":"友谊赛",
+                levelColor:"#ff8c42", levelBg:dark?"#2a1800":"#fff4e6",
+                title:`${sport}${level==="初学者"?"入门":level==="高级"?"精英":"友谊"}赛${venue?" · "+venue:""}`,
+                count:"1/6", dist:"附近", venue:venue||"待定场馆", price:"¥50", note:"AA制", free:false
+            });
+            setTimeout(()=>setPublished(false), 2500);
+        };
+
+        return (
+            <div className={animClass} style={{ flex:1, overflowY:"auto", paddingBottom:140, background:bg }}>
+                <div style={{ background:card, padding:"10px 20px 16px" }}>
+                    <h1 style={{ fontSize:28, fontWeight:900, color:txt }}>创建比赛</h1>
+                    <p style={{ fontSize:13, color:ph, marginTop:4 }}>填写信息，发起一场精彩对局</p>
+                </div>
+                <div style={{ padding:"12px 16px 0", display:"flex", flexDirection:"column", gap:10 }}>
+                    {/* time */}
+                    <div style={{ background:card, borderRadius:18, padding:"14px 18px", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)", display:"flex", alignItems:"center", gap:12 }}>
+                        <div style={{ width:38, height:38, borderRadius:12, background:"linear-gradient(135deg,#eef2ff,#dde4ff)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:18 }}>🕐</div>
+                        <div style={{ flex:1 }}>
+                            <div style={{ fontSize:11, color:ph, fontWeight:500, marginBottom:2 }}>选择时间</div>
+                            <input type="datetime-local" style={{ border:"none", outline:"none", background:"transparent", fontSize:13, fontWeight:600, color:txt, fontFamily:"inherit", width:"100%", colorScheme:dark?"dark":"light" }} />
+                        </div>
+                        <span style={{ color:"#ccc" }}>›</span>
+                    </div>
+                    {/* venue */}
+                    <div style={{ background:card, borderRadius:18, padding:"14px 18px", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)", display:"flex", alignItems:"center", gap:12 }}>
+                        <div style={{ width:38, height:38, borderRadius:12, background:"linear-gradient(135deg,#fff4e6,#ffe0c0)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:18 }}>📍</div>
+                        <div style={{ flex:1 }}>
+                            <div style={{ fontSize:11, color:ph, fontWeight:500, marginBottom:2 }}>选择场馆</div>
+                            <input value={venue} onChange={e=>setVenue(e.target.value)} placeholder="输入场馆名称..."
+                                style={{ border:"none", outline:"none", background:"transparent", fontSize:13, fontWeight:600, color:txt, fontFamily:"inherit", width:"100%" }} />
+                        </div>
+                    </div>
+                    {/* sport */}
+                    <div className="pressable" onClick={()=>setShowSports(!showSports)}
+                        style={{ background:card, borderRadius:18, padding:"14px 18px", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)", display:"flex", alignItems:"center", gap:12 }}>
+                        <div style={{ width:38, height:38, borderRadius:12, background:"linear-gradient(135deg,#e0fff0,#b0f0d0)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:18 }}>{sportIcon}</div>
+                        <div style={{ flex:1 }}>
+                            <div style={{ fontSize:11, color:ph, fontWeight:500, marginBottom:2 }}>选择运动</div>
+                            <div style={{ fontSize:13, fontWeight:600, color:txt }}>{sport}</div>
+                        </div>
+                        <span style={{ color:"#ccc", transition:"transform 0.2s", transform:showSports?"rotate(90deg)":"none" }}>›</span>
+                    </div>
+                    {showSports && (
+                        <div style={{ background:card, borderRadius:18, padding:16, boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)", display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:10 }}>
+                            {sports.map(([icon,name])=>(
+                                <div key={name} className="pressable" onClick={()=>{ haptic(6); setSport(name); setShowSports(false); }}
+                                    style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:6, padding:"10px 0", borderRadius:14,
+                                        background:sport===name?(dark?"#2a1800":"#fff4f0"):"transparent",
+                                        border:sport===name?"1.5px solid #ff6b35":"1.5px solid transparent" }}>
+                                    <span style={{ fontSize:26 }}>{icon}</span>
+                                    <span style={{ fontSize:12, fontWeight:600, color:sport===name?"#ff6b35":txt }}>{name}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {/* level */}
+                    <div style={{ background:card, borderRadius:18, padding:"14px 18px", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)" }}>
+                        <div style={{ fontSize:13, fontWeight:700, color:txt, marginBottom:12 }}>水平要求</div>
+                        <div style={{ display:"flex", gap:10 }}>
+                            {levels.map(([l,lbg,color])=>(
+                                <div key={l} className="pressable" onClick={()=>{ haptic(6); setLevel(l); }}
+                                    style={{ flex:1, textAlign:"center", padding:"10px 0", borderRadius:14, fontWeight:700, fontSize:14, transition:"all 0.2s",
+                                        background:level===l?lbg:(dark?"#1e2e4a":"#f7f7fa"),
+                                        color:level===l?color:(dark?"#556":"#aaa"),
+                                        border:level===l?`1.5px solid ${color}`:"1.5px solid transparent" }}>{l}</div>
+                            ))}
+                        </div>
+                    </div>
+                    {/* desc */}
+                    <div style={{ background:card, borderRadius:18, padding:"14px 18px", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)" }}>
+                        <div style={{ fontSize:13, fontWeight:700, color:txt, marginBottom:10 }}>活动描述</div>
+                        <textarea value={desc} onChange={e=>setDesc(e.target.value)} rows={3} placeholder="描述一下这次活动..."
+                            style={{ width:"100%", border:"none", outline:"none", resize:"none", fontSize:13, color:dark?"#ccc":"#555",
+                                fontFamily:"inherit", background:dark?"#1e2e4a":"#f7f7fa", borderRadius:12, padding:"10px 12px", lineHeight:1.6 }} />
+                    </div>
+                </div>
+                <div style={{ padding:"16px 16px 0" }}>
+                    <button className="pressable" onClick={handlePublish}
+                        style={{ width:"100%", padding:16,
+                            background:published?"linear-gradient(135deg,#27ae60,#2ecc71)":"linear-gradient(135deg,#ff6b35,#ff4757)",
+                            border:"none", borderRadius:20, color:"#fff", fontSize:17, fontWeight:800, cursor:"pointer",
+                            fontFamily:"inherit", boxShadow:"0 6px 20px rgba(255,71,87,0.3)", transition:"background 0.3s" }}>
+                        {published ? "✅ 发布成功！" : "发布比赛"}
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // SCREEN 3 — MESSAGES
+    // ══════════════════════════════════════════════════════════════════════
+    const INIT_MSGS = [
+        { id:1, sender:"刘文", avatar:"👨", text:"什么时候？周六下午打球时间", time:"11:20", mine:false },
+        { id:2, sender:"刘文", avatar:"👨", text:"都可以，周六下午更合适。", time:"11:22", mine:false },
+        { id:3, text:"周六下午打羽毛球吧，时间怎么样？", time:"3分钟前", mine:true },
+        { id:4, sender:"王小明", avatar:"🧑", text:"稳！周六一起打球吧～", time:"3分钟前", mine:false },
+    ];
+    const GROUP_CHATS = [
+        { id:1, name:"正小组", avatar:"🧑", preview:"AA制 羽毛球～迷你赛 8人", time:"3分钟前", unread:2, online:true },
+        { id:2, name:"户外篮球群", avatar:"👨", preview:"王磊：下午3点比大篮球赛吧！", time:"09:23", unread:5, online:false },
+        { id:3, name:"静安网球战队", avatar:"👩", preview:"江童：小明你用的球拍怎么样？", time:"08:50", unread:0, online:true },
+        { id:4, name:"羽毛球友交流群", avatar:"🏸", preview:"翔燚：好的～", time:"上周六 18:30", unread:0, online:false },
+    ];
+    function MessagesScreen({ dark, animClass }) {
+        const [tab, setTab]     = useState("group");
+        const [openId, setOpenId] = useState(null);
+        const [msgs, setMsgs]   = useState(INIT_MSGS);
+        const [input, setInput] = useState("");
+        const endRef = useRef(null);
+
+        const bg=dark?"#1a1a2e":"#f7f7fa", card=dark?"#16213e":"#fff", txt=dark?"#eee":"#111", sub=dark?"#556":"#aaa";
+
+        useEffect(() => { endRef.current?.scrollIntoView({ behavior:"smooth" }); }, [msgs]);
+
+        const send = () => {
+            if (!input.trim()) return;
+            haptic(10);
+            setMsgs(p=>[...p,{ id:Date.now(), text:input, time:"刚刚", mine:true }]);
+            setInput("");
+        };
+        const chat = GROUP_CHATS.find(c=>c.id===openId);
+
+        if (openId) return (
+            <div className={animClass} style={{ flex:1, display:"flex", flexDirection:"column", background:bg }}>
+                <div style={{ background:card, display:"flex", alignItems:"center", gap:12, padding:"10px 16px 14px", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)", flexShrink:0 }}>
+                    <button className="pressable" onClick={()=>{ haptic(8); setOpenId(null); }}
+                        style={{ background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:12, width:36, height:36, fontSize:18 }}>←</button>
+                    <div style={{ flex:1 }}>
+                        <div style={{ fontSize:16, fontWeight:700, color:txt }}>{chat?.name}</div>
+                        <div style={{ fontSize:11, color:sub }}>4人 · 在线</div>
+                    </div>
+                    <button className="pressable" style={{ background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:12, width:36, height:36, fontSize:18 }}>⋯</button>
+                </div>
+                <div style={{ flex:1, overflowY:"auto", padding:16, display:"flex", flexDirection:"column", gap:14, background:dark?"#13182a":"#f7f7fa" }}>
+                    {msgs.map(m=>(
+                        <div key={m.id} style={{ display:"flex", flexDirection:m.mine?"row-reverse":"row", alignItems:"flex-end", gap:8 }}>
+                            {!m.mine && <div style={{ width:34, height:34, borderRadius:"50%", background:"linear-gradient(135deg,#e8eeff,#d0d8ff)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:18, flexShrink:0 }}>{m.avatar}</div>}
+                            <div style={{ maxWidth:"68%" }}>
+                                {!m.mine&&m.sender&&<div style={{ fontSize:11, color:sub, marginBottom:4, fontWeight:600 }}>{m.sender}</div>}
+                                <div style={{ padding:"10px 14px", borderRadius:m.mine?"18px 6px 18px 18px":"6px 18px 18px 18px",
+                                    background:m.mine?"linear-gradient(135deg,#ff6b35,#ff4757)":(dark?"#16213e":"#fff"),
+                                    color:m.mine?"#fff":txt, fontSize:14, lineHeight:1.5, fontWeight:500,
+                                    boxShadow:m.mine?"0 4px 14px rgba(255,71,87,0.25)":dark?"0 2px 8px rgba(0,0,0,0.3)":"0 2px 8px rgba(0,0,0,0.07)" }}>{m.text}</div>
+                                <div style={{ fontSize:10, color:dark?"#445":"#bbb", marginTop:4, textAlign:m.mine?"right":"left" }}>{m.time}</div>
+                            </div>
+                        </div>
+                    ))}
+                    <div ref={endRef} />
+                </div>
+                <div style={{ background:card, padding:"12px 16px 28px", display:"flex", alignItems:"center", gap:10, borderTop:`1px solid ${dark?"#1e3050":"#f0f0f0"}`, flexShrink:0 }}>
+                    <button className="pressable" style={{ background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:12, width:38, height:38, fontSize:18 }}>📷</button>
+                    <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&send()} placeholder="发送消息..."
+                        style={{ flex:1, background:dark?"#1e2e4a":"#f5f5f7", border:"none", outline:"none", borderRadius:20, padding:"10px 16px", fontSize:13, color:txt, fontFamily:"inherit" }} />
+                    <button className="pressable" onClick={send}
+                        style={{ background:"linear-gradient(135deg,#ff6b35,#ff4757)", border:"none", borderRadius:20, padding:"10px 18px", color:"#fff", fontSize:13, fontWeight:700, cursor:"pointer", fontFamily:"inherit", boxShadow:"0 3px 10px rgba(255,71,87,0.3)" }}>发送</button>
+                </div>
+            </div>
+        );
+
+        return (
+            <div className={animClass} style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden", background:bg }}>
+                <div style={{ background:card, padding:"10px 20px 0", flexShrink:0 }}>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+                        <h1 style={{ fontSize:28, fontWeight:900, color:txt }}>消息</h1>
+                        <div style={{ position:"relative" }}>
+                            <button className="pressable" style={{ background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:14, width:40, height:40, fontSize:16 }}>⋯</button>
+                            <div style={{ position:"absolute", top:-4, right:-4, width:18, height:18, background:"#ff4757", borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, fontWeight:700, color:"#fff", border:"2px solid #fff" }}>2</div>
+                        </div>
+                    </div>
+                    <div style={{ display:"flex", borderBottom:`2px solid ${dark?"#1e3050":"#f0f0f0"}` }}>
+                        {[["group","组局聊天"],["private","私信"]].map(([k,l])=>(
+                            <div key={k} className="pressable" onClick={()=>{ haptic(6); setTab(k); }}
+                                style={{ padding:"8px 18px", fontSize:14, fontWeight:700, color:tab===k?"#ff6b35":(dark?"#556":"#aaa"),
+                                    borderBottom:tab===k?"2.5px solid #ff6b35":"2.5px solid transparent", marginBottom:-2, transition:"all 0.2s" }}>{l}</div>
+                        ))}
+                    </div>
+                </div>
+                <div style={{ flex:1, overflowY:"auto", paddingBottom:80, background:card }}>
+                    {GROUP_CHATS.map((c,i)=>(
+                        <div key={c.id} className="pressable" onClick={()=>{ haptic(8); setOpenId(c.id); }}
+                            style={{ display:"flex", alignItems:"center", gap:12, padding:"14px 20px", borderBottom:`1px solid ${dark?"#1a2a3a":"#f5f5f5"}` }}>
+                            <div style={{ position:"relative", flexShrink:0 }}>
+                                <div style={{ width:50, height:50, borderRadius:"50%", background:"linear-gradient(135deg,#e8eeff,#d8d8f0)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:26, border:`2px solid ${dark?"#16213e":"#fff"}`, boxShadow:dark?"0 2px 8px rgba(0,0,0,0.4)":"0 2px 8px rgba(0,0,0,0.08)" }}>{c.avatar}</div>
+                                {c.online && <div className="pulse" style={{ position:"absolute", bottom:1, right:1, width:12, height:12, background:"#27ae60", borderRadius:"50%", border:`2px solid ${dark?"#16213e":"#fff"}` }} />}
+                            </div>
+                            <div style={{ flex:1, minWidth:0 }}>
+                                <div style={{ display:"flex", justifyContent:"space-between", marginBottom:4 }}>
+                                    <span style={{ fontSize:15, fontWeight:700, color:txt }}>{c.name}</span>
+                                    <span style={{ fontSize:11, color:dark?"#445":"#bbb" }}>{c.time}</span>
+                                </div>
+                                <div style={{ fontSize:12, color:sub, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{c.preview}</div>
+                            </div>
+                            {c.unread>0 && <div style={{ minWidth:20, height:20, background:"#ff4757", borderRadius:10, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, fontWeight:700, color:"#fff", padding:"0 5px", flexShrink:0 }}>{c.unread}</div>}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // SCREEN 4 — PROFILE
+    // ══════════════════════════════════════════════════════════════════════
+    function ProfileScreen({ onSettings, dark, animClass }) {
+        const bg=dark?"#1a1a2e":"#f7f7fa", card=dark?"#16213e":"#fff", txt=dark?"#eee":"#111", sub=dark?"#556":"#aaa";
+        const sports=[["🏀","篮球","#ffedd5","初学者"],["🏸","羽毛球","#dbeafe","中等者"],["🎾","网球","#dcfce7","中等水平"],["🏃","跑步","#fce7f3","高级"]];
+        const rows=[["🏸","羽毛球","#dbeafe","中等水平"],["🎾","网球","#dcfce7","中等水平"],["🏊","游泳","#e0f2fe","高级"]];
+        return (
+            <div className={animClass} style={{ flex:1, overflowY:"auto", paddingBottom:80, background:bg }}>
+                <div style={{ background:card, padding:"8px 20px 20px" }}>
+                    <div style={{ display:"flex", justifyContent:"flex-end", marginBottom:8 }}>
+                        <button className="pressable" onClick={()=>{ haptic(8); onSettings(); }}
+                            style={{ background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:12, width:36, height:36, fontSize:18 }}>⚙️</button>
+                    </div>
+                    <div style={{ display:"flex", alignItems:"center", gap:16, marginBottom:10 }}>
+                        <div style={{ position:"relative" }}>
+                            <div style={{ width:72, height:72, borderRadius:"50%", background:"linear-gradient(135deg,#e8e8f0,#d0d0dc)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:36, border:`3px solid ${dark?"#16213e":"#fff"}`, boxShadow:dark?"0 4px 16px rgba(0,0,0,0.4)":"0 4px 16px rgba(0,0,0,0.12)" }}>🧑</div>
+                            <div style={{ position:"absolute", bottom:-2, right:-2, width:22, height:22, borderRadius:"50%", background:"linear-gradient(135deg,#ff6b35,#ff4757)", border:`2px solid ${dark?"#16213e":"#fff"}`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:700, color:"#fff" }}>Lv3</div>
+                        </div>
+                        <div>
+                            <h2 style={{ fontSize:22, fontWeight:800, color:txt, marginBottom:4 }}>王小明</h2>
+                            <div style={{ display:"inline-flex", alignItems:"center", gap:4, fontSize:12, fontWeight:600, color:dark?"#889":"#777", background:dark?"#1e2e4a":"#f5f5f7", padding:"3px 10px", borderRadius:20 }}>⭐ 中等球友</div>
+                        </div>
+                    </div>
+                    <p style={{ fontSize:13, color:sub, marginBottom:16 }}>羽毛球爱好者，喜欢交朋友</p>
+                    <button className="pressable" style={{ width:"100%", padding:14, background:"linear-gradient(135deg,#ff6b35,#ff4757)", border:"none", borderRadius:16, color:"#fff", fontSize:16, fontWeight:700, cursor:"pointer", fontFamily:"inherit", boxShadow:"0 4px 16px rgba(255,71,87,0.3)" }}>编辑资料</button>
+                </div>
+                <div style={{ margin:"10px 16px 0", background:card, borderRadius:20, display:"flex", boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)" }}>
+                    {[["123","🏆","场次"],["72%","📈","胜率"],["4.8","⭐","评分"]].map(([n,icon,l],i)=>(
+                        <div key={i} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", padding:"16px 0", borderRight:i<2?`1px solid ${dark?"#1e3050":"#f0f0f0"}`:"none" }}>
+                            <span style={{ fontSize:22, fontWeight:900, background:"linear-gradient(135deg,#ff6b35,#ff4757)", WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent" }}>{n}</span>
+                            <span style={{ fontSize:14 }}>{icon}</span>
+                            <span style={{ fontSize:11, color:sub, fontWeight:500 }}>{l}</span>
+                        </div>
+                    ))}
+                </div>
+                <div style={{ margin:"10px 16px 0", background:card, borderRadius:20, padding:16, boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)" }}>
+                    <div style={{ fontSize:16, fontWeight:800, color:txt, marginBottom:14 }}>我的喜爱</div>
+                    <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10 }}>
+                        {sports.map(([icon,name,ibg,level])=>(
+                            <div key={name} className="pressable" style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:6 }}>
+                                <div style={{ width:52, height:52, borderRadius:16, background:ibg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:24 }}>{icon}</div>
+                                <span style={{ fontSize:11, fontWeight:600, color:txt }}>{name}</span>
+                                <span style={{ fontSize:10, color:sub }}>{level}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <div style={{ margin:"10px 16px 0", background:card, borderRadius:20, padding:16, boxShadow:dark?"0 2px 12px rgba(0,0,0,0.3)":"0 2px 12px rgba(0,0,0,0.06)" }}>
+                    <div style={{ fontSize:16, fontWeight:800, color:txt, marginBottom:8 }}>我的运动</div>
+                    {rows.map(([icon,name,ibg,level],i)=>(
+                        <div key={name} className="pressable" style={{ display:"flex", alignItems:"center", padding:"12px 0", borderBottom:i<rows.length-1?`1px solid ${dark?"#1e2e4a":"#f5f5f7"}`:"none" }}>
+                            <div style={{ width:44, height:44, borderRadius:14, background:ibg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, marginRight:12 }}>{icon}</div>
+                            <div style={{ flex:1 }}>
+                                <div style={{ fontSize:15, fontWeight:600, color:txt }}>{name}</div>
+                                <div style={{ fontSize:12, color:sub, marginTop:2 }}>{level}</div>
+                            </div>
+                            <button className="pressable" style={{ background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:20, padding:"7px 14px", fontSize:12, fontWeight:600, color:dark?"#aaa":"#555", cursor:"pointer", fontFamily:"inherit" }}>查看比赛 ›</button>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // SETTINGS
+    // ══════════════════════════════════════════════════════════════════════
+    function SettingsScreen({ onBack, dark, setDark, animClass }) {
+        const [nm,setNm]=[useState(true)].flat(), [nr,setNr]=[useState(true)].flat();
+        const [nmsg,setNmsg]=[useState(false)].flat(), [nn,setNn]=[useState(true)].flat();
+        const [lang,setLang]=useState("中文"), [showLang,setShowLang]=useState(false), [logout,setLogout]=useState(false);
+
+        const bg=dark?"#1a1a2e":"#f7f7fa", card=dark?"#16213e":"#fff", txt=dark?"#eee":"#111", sub=dark?"#556":"#aaa";
+
+        const Row = ({icon,ibg,label,right,onClick}) => (
+            <div className={onClick?"pressable":""} onClick={onClick}
+                style={{ display:"flex", alignItems:"center", gap:12, padding:"14px 16px", borderBottom:`1px solid ${dark?"#1e2a3a":"#f5f5f7"}` }}>
+                {icon && <div style={{ width:36, height:36, borderRadius:12, background:ibg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:18, flexShrink:0 }}>{icon}</div>}
+                <div style={{ flex:1, fontSize:15, fontWeight:600, color:txt }}>{label}</div>
+                {right}
+            </div>
+        );
+
+        return (
+            <div className={animClass} style={{ flex:1, overflowY:"auto", paddingBottom:80, background:bg }}>
+                <div style={{ background:card, padding:"10px 20px 16px", display:"flex", alignItems:"center", gap:12 }}>
+                    <button className="pressable" onClick={()=>{ haptic(8); onBack(); }}
+                        style={{ background:dark?"#0f3460":"#f5f5f7", border:"none", borderRadius:12, width:36, height:36, fontSize:18 }}>←</button>
+                    <h1 style={{ fontSize:24, fontWeight:900, color:txt, flex:1 }}>设置</h1>
+                    <span style={{ fontSize:20 }}>⚙️</span>
+                </div>
+                <div style={{ margin:"0 16px 12px", background:card, borderRadius:20, padding:16, boxShadow:dark?"0 2px 14px rgba(0,0,0,0.3)":"0 2px 14px rgba(0,0,0,0.07)", display:"flex", alignItems:"center", gap:14 }}>
+                    <div style={{ width:56, height:56, borderRadius:"50%", background:"linear-gradient(135deg,#e8eeff,#d0d0f0)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:30 }}>🧑</div>
+                    <div style={{ flex:1 }}>
+                        <div style={{ fontSize:17, fontWeight:800, color:txt }}>王小明</div>
+                        <div style={{ fontSize:12, color:sub, marginTop:3 }}>Lv3 中等球友 · 点击查看个人页</div>
+                    </div>
+                    <span style={{ color:"#ccc", fontSize:18 }}>›</span>
+                </div>
+                {/* notifications */}
+                <div style={{ margin:"0 16px 10px", background:card, borderRadius:20, overflow:"hidden", boxShadow:dark?"0 2px 14px rgba(0,0,0,0.3)":"0 2px 14px rgba(0,0,0,0.07)" }}>
+                    <div style={{ padding:"14px 16px 8px", fontSize:13, fontWeight:700, color:sub }}>通知设置</div>
+                    <Row icon="🏅" ibg="linear-gradient(135deg,#fff0eb,#ffd4b8)" label="稀球显通知" right={<Toggle value={nm} onChange={setNm}/>} />
+                    <Row icon="⏰" ibg="linear-gradient(135deg,#eef2ff,#dde4ff)" label="比赛提醒"   right={<Toggle value={nr} onChange={setNr}/>} />
+                    <Row icon="💬" ibg="linear-gradient(135deg,#f0fff4,#c8f0d8)" label="消息通知"   right={<Toggle value={nmsg} onChange={setNmsg}/>} />
+                    <Row icon="📍" ibg="linear-gradient(135deg,#fff8e6,#ffe0a0)" label="附近活动"   right={<Toggle value={nn} onChange={setNn}/>} />
+                </div>
+                {/* account */}
+                <div style={{ margin:"0 16px 10px", background:card, borderRadius:20, overflow:"hidden", boxShadow:dark?"0 2px 14px rgba(0,0,0,0.3)":"0 2px 14px rgba(0,0,0,0.07)" }}>
+                    <div style={{ padding:"14px 16px 8px", fontSize:13, fontWeight:700, color:sub }}>账户信息</div>
+                    <Row icon="👤" ibg="linear-gradient(135deg,#f5f0ff,#e0d0ff)" label="账号" right={<span style={{ fontSize:13, color:sub }}>王小明 ›</span>} onClick={()=>{}} />
+                    <Row icon="🌐" ibg="linear-gradient(135deg,#e8f8ff,#c0e8ff)" label="语言" right={<span style={{ fontSize:13, color:sub }}>{lang} ›</span>} onClick={()=>setShowLang(!showLang)} />
+                    {showLang && (
+                        <div style={{ padding:"8px 16px 12px", display:"flex", gap:8, flexWrap:"wrap" }}>
+                            {["中文","English","Русский","日本語"].map(l=>(
+                                <div key={l} className="pressable" onClick={()=>{ haptic(6); setLang(l); setShowLang(false); }}
+                                    style={{ padding:"7px 16px", borderRadius:20,
+                                        background:lang===l?"linear-gradient(135deg,#ff6b35,#ff4757)":(dark?"#1e2e4a":"#f5f5f7"),
+                                        color:lang===l?"#fff":(dark?"#aaa":"#555"), fontSize:13, fontWeight:600 }}>{l}</div>
+                            ))}
+                        </div>
+                    )}
+                    <Row icon="🌙" ibg="linear-gradient(135deg,#1a1a2e,#16213e)" label="深色模式" right={<Toggle value={dark} onChange={setDark}/>} />
+                </div>
+                {/* help */}
+                <div style={{ margin:"0 16px 10px", background:card, borderRadius:20, overflow:"hidden", boxShadow:dark?"0 2px 14px rgba(0,0,0,0.3)":"0 2px 14px rgba(0,0,0,0.07)" }}>
+                    <div style={{ padding:"14px 16px 8px", fontSize:13, fontWeight:700, color:sub }}>帮助中心</div>
+                    <Row icon="❓" ibg="linear-gradient(135deg,#fff4e6,#ffd8a0)" label="常见问题"  right={<span style={{ color:"#ccc" }}>›</span>} onClick={()=>{}} />
+                    <Row icon="📋" ibg="linear-gradient(135deg,#f0fff4,#c0f0d0)" label="隐私政策"  right={<span style={{ color:"#ccc" }}>›</span>} onClick={()=>{}} />
+                    <Row icon="⭐" ibg="linear-gradient(135deg,#fffbe6,#ffe080)" label="给我们评分" right={<span style={{ color:"#ccc" }}>›</span>} onClick={()=>{}} />
+                </div>
+                {/* logout */}
+                <div style={{ margin:"0 16px 20px" }}>
+                    {!logout
+                        ? <button className="pressable" onClick={()=>{ haptic(15); setLogout(true); }}
+                            style={{ width:"100%", padding:15, background:card, border:"1.5px solid #ff4757", borderRadius:20, color:"#ff4757", fontSize:15, fontWeight:700, cursor:"pointer", fontFamily:"inherit" }}>退出登录</button>
+                        : <div style={{ background:card, borderRadius:20, padding:16, border:"1.5px solid #ff4757" }}>
+                            <div style={{ fontSize:14, fontWeight:700, color:txt, textAlign:"center", marginBottom:14 }}>确定要退出登录吗？</div>
+                            <div style={{ display:"flex", gap:10 }}>
+                                <button className="pressable" onClick={()=>setLogout(false)}
+                                    style={{ flex:1, padding:11, background:dark?"#1e2e4a":"#f5f5f7", border:"none", borderRadius:14, fontSize:14, fontWeight:700, color:dark?"#aaa":"#555", cursor:"pointer", fontFamily:"inherit" }}>取消</button>
+                                <button className="pressable"
+                                    style={{ flex:1, padding:11, background:"linear-gradient(135deg,#ff6b35,#ff4757)", border:"none", borderRadius:14, fontSize:14, fontWeight:700, color:"#fff", cursor:"pointer", fontFamily:"inherit" }}>退出</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // ROOT APP
+    // ══════════════════════════════════════════════════════════════════════
+    function App() {
+        const [screen, setScreen]             = useState(0);
+        const [showSettings, setShowSettings] = useState(false);
+        const [dark, setDark]                 = useState(false);
+        const [prev, setPrev]                 = useState(0);
+        const [animDir, setAnimDir]           = useState("right");
+        const [newEvent, setNewEvent]         = useState(null);
+
+        const goTo = useCallback((i) => {
+            if (i === screen && !showSettings) return;
+            haptic(8);
+            setAnimDir(i > screen ? "right" : "left");
+            setPrev(screen);
+            setScreen(i);
+            setShowSettings(false);
+        }, [screen, showSettings]);
+
+        const anim = showSettings ? "anim-up" : (animDir==="right" ? "anim-right" : "anim-left");
+        const bg   = dark ? "#1a1a2e" : "#f7f7fa";
+
+        const sp = { dark, animClass:anim };
+
+        return (
+            <div className="phone-wrapper">
+                <div className="phone-frame" style={{ background:bg }}>
+                    <StatusBar dark={dark} />
+                    <div style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden", position:"relative" }}>
+                        {showSettings
+                            ? <SettingsScreen animClass="anim-up" onBack={()=>setShowSettings(false)} dark={dark} setDark={setDark} />
+                            : [
+                                <HomeScreen     key={0} {...sp} onNav={goTo} newEvent={newEvent} />,
+                                <NearbyScreen   key={1} {...sp} />,
+                                <CreateScreen   key={2} {...sp} onPublish={e=>{ setNewEvent(e); }} />,
+                                <MessagesScreen key={3} {...sp} />,
+                                <ProfileScreen  key={4} {...sp} onSettings={()=>{ haptic(8); setShowSettings(true); }} />,
+                              ][screen]
+                        }
+                    </div>
+                    {!showSettings && <BottomNav active={screen} onChange={goTo} dark={dark} />}
+                </div>
+            </div>
+        );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
